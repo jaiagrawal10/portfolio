@@ -25,6 +25,22 @@
 @media(max-width:880px){.container{width:calc(100% - 38px)}.hero-grid{grid-template-columns:minmax(0,1fr) minmax(280px,.83fr);gap:22px}.hero{padding:55px 0 43px}.projects{grid-template-columns:repeat(2,minmax(0,1fr))}.skills{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.container{width:calc(100% - 26px)}.header-inner{align-items:flex-start;flex-wrap:wrap;gap:6px;padding:8px 0}.brand{min-height:36px}.theme{margin-left:auto;grid-row:1}.primary-nav{flex-basis:100%;justify-content:space-between;gap:4px 9px;order:3}.primary-nav a{font-size:13px}.hero{padding:31px 0 27px}.hero-grid,.roles,.about-block,.skills,.projects{grid-template-columns:1fr}.hero-grid{gap:22px}.hero h1{font-size:clamp(3rem,14vw,4.8rem)}.hero .intro{font-size:16px}.role{grid-template-columns:1fr;gap:4px}.section{padding:33px 0}.section-heading,.contact{display:grid;align-items:flex-start}.section-heading{gap:8px;margin-bottom:13px}.contact{padding:14px}.footnote{display:none}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}}
+/* Decorative flow is isolated from the content and never receives pointer input. */
+.hero{isolation:isolate;overflow:hidden;background:
+  radial-gradient(ellipse at 80% 33%,color-mix(in srgb,var(--accent) 13%,transparent),transparent 62%),
+  radial-gradient(ellipse at 100% 52%,color-mix(in srgb,#39a698 17%,transparent),transparent 57%)}
+.hero-grid,.fluid-controls{position:relative;z-index:1}
+.fluid-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.82;
+  mask-image:linear-gradient(to right,#0002 0%,#0007 50%,#000 78%),
+    linear-gradient(to bottom,transparent,#000 16%,#000 72%,transparent);
+  mask-composite:intersect}
+[data-theme="light"] .fluid-canvas{opacity:.63}
+.fluid-controls{display:flex;justify-content:flex-end;margin-top:15px;pointer-events:none}
+.fluid-toggle{pointer-events:auto;border:1px solid var(--line);background:var(--surface);color:var(--text);
+  border-radius:8px;padding:7px 10px;font-size:13px;min-height:36px;cursor:pointer}
+.fluid-toggle:hover{border-color:var(--accent)}
+@media(max-width:620px){.fluid-canvas{opacity:.68;mask-image:linear-gradient(to bottom,#0009,#000 20%,#0006 68%,transparent)}
+  [data-theme="light"] .fluid-canvas{opacity:.48}}
 </style>
 </head>
 <body id="top">
@@ -37,7 +53,7 @@
 <button type="button" class="theme" id="themeToggle" aria-label="Switch to light theme" title="Switch to light theme" hidden><span aria-hidden="true">☀</span></button>
 </div></header>
 <main id="content">
-<section class="hero" aria-labelledby="name"><div class="container hero-grid">
+<section class="hero" aria-labelledby="name"><canvas class="fluid-canvas" id="fluidCanvas" aria-hidden="true"></canvas><div class="container hero-grid">
 <div><p class="kicker">Data analyst · Operations &amp; BI</p><h1 id="name">Jai Agrawal</h1>
 <p class="lead">I build dashboards and automate reporting for operations teams.</p>
 <p class="intro">At Flipkart, my work focuses on last-mile operations: finding patterns in large datasets and making recurring reports easier to use.</p>
@@ -48,7 +64,7 @@
 <div class="chart-row"><span>Before</span><span class="chart-track" aria-hidden="true"><i class="bar before"></i></span><b>3 hours</b></div>
 <div class="chart-row"><span>After</span><span class="chart-track" aria-hidden="true"><i class="bar after"></i></span><b>45 min</b></div>
 <div class="stats"><div class="stat"><strong>3+ lakh</strong><span>records analysed daily</span></div><div class="stat"><strong>~70%</strong><span>of 20+ operational metrics automated</span></div></div>
-</div></div></section>
+</div></div><div class="container fluid-controls"><button type="button" class="fluid-toggle" id="fluidToggle" hidden>Pause motion</button></div></section>
 <section id="experience" class="section"><div class="container">
 <div class="section-heading"><div><p class="kicker">Professional work</p><h2>Experience</h2></div></div>
 <div class="timeline">
@@ -111,6 +127,178 @@
     const visible=cards.reduce((n,c)=>{c.hidden=selected!=="all"&&!c.dataset.group.split(" ").includes(selected);return n+Number(!c.hidden);},0);
     count.textContent=visible+" "+(visible===1?"project":"projects");
   });
+})();
+</script>
+<script>
+(()=>{
+  const hero=document.querySelector(".hero"), canvas=document.getElementById("fluidCanvas");
+  const control=document.getElementById("fluidToggle");
+  const context=canvas.getContext("2d",{alpha:true});
+  if(!context||!("requestAnimationFrame" in window))return;
+
+  // Advect two dyes through a small 2D velocity field. A pressure solve
+  // keeps the flow approximately incompressible without requiring WebGL.
+  function field(w,h){
+    const grid=()=>new Float32Array(w*h);
+    let u=grid(),v=grid(),nextU=grid(),nextV=grid(),pressure=grid(),nextP=grid();
+    let a=grid(),b=grid(),nextA=grid(),nextB=grid();
+    const divergence=grid();
+    const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
+
+    function advect(out,source,flowX,flowY,decay){
+      for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+        const sx=clamp(x-flowX[i],.5,w-1.5),sy=clamp(y-flowY[i],.5,h-1.5);
+        const ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy,j=iy*w+ix;
+        const top=source[j]+(source[j+1]-source[j])*fx;
+        const bottom=source[j+w]+(source[j+w+1]-source[j+w])*fx;
+        out[i]=(top+(bottom-top)*fy)*decay;
+      }
+    }
+
+    function project(){
+      pressure.fill(0);
+      for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++)
+        divergence[i]=.5*(u[i+1]-u[i-1]+v[i+w]-v[i-w]);
+      for(let pass=0;pass<8;pass++){
+        for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++)
+          nextP[i]=.25*(pressure[i-1]+pressure[i+1]+pressure[i-w]+pressure[i+w]-divergence[i]);
+        [pressure,nextP]=[nextP,pressure];
+      }
+      for(let y=1;y<h-1;y++)for(let x=1,i=y*w+1;x<w-1;x++,i++){
+        u[i]-=.5*(pressure[i+1]-pressure[i-1]);
+        v[i]-=.5*(pressure[i+w]-pressure[i-w]);
+      }
+    }
+
+    function splash(x,y,dx,dy,spin,radius,teal,lime){
+      for(let j=Math.max(1,Math.floor(y-radius));j<=Math.min(h-2,Math.ceil(y+radius));j++)
+        for(let k=Math.max(1,Math.floor(x-radius));k<=Math.min(w-2,Math.ceil(x+radius));k++){
+          const rx=(k-x)/radius,ry=(j-y)/radius,q=rx*rx+ry*ry;
+          if(q>=1)continue;
+          const t=(1-q)**3,i=j*w+k;
+          u[i]=clamp(u[i]+(dx-ry*spin)*t,-4,4);
+          v[i]=clamp(v[i]+(dy+rx*spin)*t,-4,4);
+          a[i]=Math.min(1.5,a[i]+teal*t);
+          b[i]=Math.min(1.5,b[i]+lime*t);
+        }
+    }
+
+    function tick(){
+      advect(nextU,u,u,v,.958);
+      advect(nextV,v,u,v,.958);
+      [u,nextU]=[nextU,u];
+      [v,nextV]=[nextV,v];
+      project();
+      advect(nextA,a,u,v,.986);
+      advect(nextB,b,u,v,.985);
+      [a,nextA]=[nextA,a];
+      [b,nextB]=[nextB,b];
+    }
+
+    function paint(image,light){
+      const p=image.data;
+      for(let i=0,k=0;i<a.length;i++,k+=4){
+        const total=a[i]+b[i], mix=total>0?b[i]/total:0;
+        // Slight density bands give the moving dye soft, visible edges.
+        const edge=.78+.22*Math.cos(total*12);
+        p[k]=light?20+44*mix:32+119*mix;
+        p[k+1]=light?142+20*mix:172+47*mix;
+        p[k+2]=light?125-51*mix:158-75*mix;
+        p[k+3]=Math.min(light?150:185,total*(light?121:151)*edge);
+      }
+    }
+    return {splash,tick,paint};
+  }
+
+  const root=document.documentElement, motion=window.matchMedia("(prefers-reduced-motion: reduce)");
+  let paused=motion.matches;
+  try{
+    if(localStorage.getItem("jai-fluid-motion")==="paused")paused=true;
+  }catch{}
+  let visible=true, frame=0, last=0, step=0, flow=null, pixels=null, rect=null, previous=null, pending=null;
+  const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
+  function updateButton(){
+    control.textContent=paused?"Play motion":"Pause motion";
+    control.setAttribute("aria-label",paused?"Play background motion":"Pause background motion");
+  }
+  function resize(){
+    rect=hero.getBoundingClientRect();
+    const w=Math.round(clamp(rect.width/12,48,116));
+    const h=Math.round(clamp(w*rect.height/Math.max(1,rect.width),32,100));
+    if(flow&&canvas.width===w&&canvas.height===h)return;
+    canvas.width=w;canvas.height=h;
+    flow=field(w,h);pixels=context.createImageData(w,h);
+    flow.splash(w*.74,h*.42,.4,-.1,2.7,h*.64,1.1,.05);
+    flow.splash(w*.93,h*.62,-.45,.15,-3,h*.65,.15,.9);
+    for(let k=0;k<9;k++)flow.tick();
+  }
+  function paint(){
+    if(!flow)return;
+    flow.paint(pixels,root.dataset.theme==="light");
+    context.putImageData(pixels,0,0);
+  }
+  function emit(){
+    const w=canvas.width,h=canvas.height,t=step++*.065;
+    flow.splash(w*(.70+.14*Math.cos(t*.73)),h*(.49+.22*Math.sin(t*.82)),
+      -.32+Math.sin(t)*.32,-.21,2.45,h*.31,.118,.012);
+    flow.splash(w*(.87+.10*Math.cos(t*.59+2)),h*(.47+.22*Math.sin(t*.71+2)),
+      -.28,Math.cos(t*.9)*.30,-2.2,h*.27,.014,.103);
+    if(pending){
+      const {x,y,dx,dy,tap}=pending;pending=null;
+      flow.splash(x*w,y*h,clamp(dx*w*.63,-3.4,3.4),clamp(dy*h*.63,-3.4,3.4),
+        tap?4:2.9,Math.max(6,Math.min(w,h)*.16),tap?.64:.26,.26);
+    }
+  }
+  function active(){return !paused&&visible&&!document.hidden;}
+  function sync(){
+    if(active()&&!frame){frame=requestAnimationFrame(loop);}
+    else if(!active()&&frame){cancelAnimationFrame(frame);frame=0;}
+  }
+  function loop(time){
+    frame=0;
+    if(!active())return;
+    if(time-last>=29){
+      if(!flow)resize();
+      last=time;emit();flow.tick();paint();
+    }
+    sync();
+  }
+  function pointer(e,tap=false){
+    if(!active()||!flow)return;
+    rect=hero.getBoundingClientRect();
+    if(rect.width<=0||rect.height<=0)return;
+    const x=clamp((e.clientX-rect.left)/rect.width,0,1);
+    const y=clamp((e.clientY-rect.top)/rect.height,0,1);
+    const old=previous||{x,y};
+    const dx=x-old.x,dy=y-old.y;
+    previous={x,y};
+    if(tap||Math.abs(dx)+Math.abs(dy)>.002){
+      pending={x,y,dx:dx+(pending?.dx||0),dy:dy+(pending?.dy||0),tap:tap||!!pending?.tap};
+    }
+  }
+  hero.addEventListener("pointermove",e=>pointer(e),{passive:true});
+  hero.addEventListener("pointerdown",e=>{if(!e.target.closest?.("a,button"))pointer(e,true);},{passive:true});
+  hero.addEventListener("pointerleave",()=>{previous=null;});
+  control.addEventListener("click",()=>{
+    paused=!paused;
+    try{localStorage.setItem("jai-fluid-motion",paused?"paused":"auto");}catch{}
+    updateButton();sync();
+  });
+  motion.addEventListener?.("change",e=>{if(e.matches){paused=true;pending=null;updateButton();sync();}});
+  document.addEventListener("visibilitychange",sync);
+  if("IntersectionObserver" in window){
+    new IntersectionObserver(entries=>{
+      visible=entries[0].isIntersecting;
+      if(!visible){previous=null;pending=null;}
+      sync();
+    }).observe(hero);
+  }
+  if("ResizeObserver" in window)new ResizeObserver(()=>{if(flow){resize();paint();}}).observe(hero);
+  else window.addEventListener("resize",()=>{if(flow){resize();paint();}},{passive:true});
+  new MutationObserver(paint).observe(root,{attributes:true,attributeFilter:["data-theme"]});
+  updateButton();
+  control.hidden=false;
+  sync();
 })();
 </script>
 </body>
